@@ -32,7 +32,7 @@ public class MoneyTracker extends TelegramLongPollingBot {
 
             SendMessage message = new SendMessage();
             message.setChatId(chatId);
-            message.setText("Tere! Ma töötan");
+            message.setText("Tere! Ma töötan a");
 
             try {
                 execute(message);
