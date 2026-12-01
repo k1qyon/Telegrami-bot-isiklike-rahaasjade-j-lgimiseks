@@ -1,0 +1,44 @@
+package com.example.moneytracker;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.bots.TelegramLongPollingBot;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+@Component
+public class MoneyTracker extends TelegramLongPollingBot {
+    private final String botUsername;
+    private final String botToken;
+
+    public MoneyTracker(
+            @Value("${bot.token}") String botToken,
+            @Value("${bot.name}") String botUsername) {
+        super(botToken);
+        this.botToken = botToken;
+        this.botUsername = botUsername;
+    }
+
+    @Override
+    public String getBotUsername() {
+        return botUsername;
+    }
+    public void onUpdateReceived(Update update) {
+        if (update.hasMessage() && update.getMessage().hasText()) {
+            String chatId = update.getMessage().getChatId().toString();
+            String userMessage = update.getMessage().getText();
+
+            System.out.println("Sai sõnumi : " + userMessage);
+
+            SendMessage message = new SendMessage();
+            message.setChatId(chatId);
+            message.setText("Tere! Ma töötan");
+
+            try {
+                execute(message);
+            } catch (TelegramApiException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+}
