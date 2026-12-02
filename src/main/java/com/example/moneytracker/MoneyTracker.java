@@ -20,10 +20,10 @@ public class MoneyTracker extends TelegramLongPollingBot {
     private final String botUsername;
     private final String botToken;
 
-    // Хранилище данных пользователей
     private final Map<Long, Double> userBalances = new HashMap<>();
     private final Map<Long, String> userStates = new HashMap<>();
-    private final Map<Long, String> userLanguages = new HashMap<>(); // chatId -> язык ("et" или "ru")
+    private final Map<Long, String> userLanguages = new HashMap<>();
+    private final Map<Long, List<String>> userHistory = new HashMap<>();
 
     public MoneyTracker(
             @Value("${bot.token}") String botToken,
@@ -40,43 +40,65 @@ public class MoneyTracker extends TelegramLongPollingBot {
 
     @Override
     public void onUpdateReceived(Update update) {
-        if (update.hasMessage() && update.hasMessage() && update.getMessage().hasText()) {
+        if (update.hasMessage() && update.getMessage().hasText()) {
             long chatId = update.getMessage().getChatId();
             String userMessage = update.getMessage().getText();
 
-            // Команда смены языка
-            if (userMessage.equals("/language") || userMessage.equals("/lang")) {
+            if (userMessage.equals("/language") || userMessage.equals("/lang") || userMessage.equals("/start")) {
                 sendLanguageSelector(chatId);
                 return;
             }
 
-            // Проверяем, ждем ли мы сумму расхода
-            if ("WAITING_FOR_AMOUNT".equals(userStates.get(chatId))) {
-                String lang = userLanguages.getOrDefault(chatId, "et"); // по умолчанию эстонский
+            String state = userStates.get(chatId);
+            if ("WAITING_FOR_EXPENSE".equals(state) || "WAITING_FOR_INCOME".equals(state)) {
+                String lang = userLanguages.getOrDefault(chatId, "et");
                 try {
-                    double expense = Double.parseDouble(userMessage.replace(",", "."));
+                    double amount = Double.parseDouble(userMessage.replace(",", "."));
                     double currentBalance = userBalances.getOrDefault(chatId, 0.0);
-                    double newBalance = currentBalance - expense;
+                    double newBalance;
 
-                    userBalances.put(chatId, newBalance);
-                    userStates.remove(chatId);
+                    List<String> history = userHistory.computeIfAbsent(chatId, k -> new ArrayList<>());
 
-                    if ("ru".equals(lang)) {
-                        sendMessage(chatId, "✅ Расход на сумму " + expense + " € успешно добавлен!\nОстаток: " + newBalance + " €");
+                    if ("WAITING_FOR_EXPENSE".equals(state)) {
+                        newBalance = currentBalance - amount;
+                        userBalances.put(chatId, newBalance);
+
+                        String record = "ru".equals(lang) ? "➖ Расход: -" + amount + " €" : "➖ Kulu: -" + amount + " €";
+                        history.add(record);
+
+                        if ("ru".equals(lang)) {
+                            sendMessage(chatId, "✅ Расход на сумму " + amount + " € успешно добавлен!\nОстаток: " + newBalance + " €");
+                        } else {
+                            sendMessage(chatId, "✅ Kulu summas " + amount + " € on edukalt lisatud!\nJääk: " + newBalance + " €");
+                        }
                     } else {
-                        sendMessage(chatId, "✅ Kulu summas " + expense + " € on edukalt lisatud!\nJääk: " + newBalance + " €");
+                        newBalance = currentBalance + amount;
+                        userBalances.put(chatId, newBalance);
+
+                        String record = "ru".equals(lang) ? "➕ Пополнение: +" + amount + " €" : "➕ Sissetulek: +" + amount + " €";
+                        history.add(record);
+
+                        if ("ru".equals(lang)) {
+                            sendMessage(chatId, "✅ Пополнение на сумму " + amount + " € успешно!\nБаланс: " + newBalance + " €");
+                        } else {
+                            sendMessage(chatId, "✅ Summa " + amount + " € on edukalt lisatud!\nSaldo: " + newBalance + " €");
+                        }
                     }
+
+                    userStates.remove(chatId);
                 } catch (NumberFormatException e) {
                     if ("ru".equals(lang)) {
                         sendMessage(chatId, "⚠️ Пожалуйста, введи корректное число (например, 15 или 15.50):");
                     } else {
                         sendMessage(chatId, "⚠️ Palun sisesta korrektne number (näiteks 15 või 15.50):");
                     }
+                    return;
                 }
+
+                sendMenu(chatId);
                 return;
             }
 
-            // Если язык еще не выбран — предлагаем выбрать, иначе показываем меню
             if (!userLanguages.containsKey(chatId)) {
                 sendLanguageSelector(chatId);
             } else {
@@ -89,44 +111,88 @@ public class MoneyTracker extends TelegramLongPollingBot {
             int messageId = update.getCallbackQuery().getMessage().getMessageId();
 
             String lang = userLanguages.getOrDefault(chatId, "et");
-            String answerText = "";
 
-            // Обработка выбора языка
             if (callData.equals("lang_et")) {
                 userLanguages.put(chatId, "et");
-                answerText = "Keel on muudetud eesti keeleks. Vali tegevus:";
-                updateMenuInMessage(chatId, messageId, answerText, "et");
+                updateMenuInMessage(chatId, messageId, "et");
                 return;
             } else if (callData.equals("lang_ru")) {
                 userLanguages.put(chatId, "ru");
-                answerText = "Язык изменен на русский. Выбери действие:";
-                updateMenuInMessage(chatId, messageId, answerText, "ru");
+                updateMenuInMessage(chatId, messageId, "ru");
                 return;
             }
 
-            // Обработка кнопок меню
             if (callData.equals("add_expense")) {
-                userStates.put(chatId, "WAITING_FOR_AMOUNT");
-                answerText = "ru".equals(lang) ? "✍️ Введи сумму расхода цифрой:" : "✍️ Sisesta kulu summa numbuna:";
+                userStates.put(chatId, "WAITING_FOR_EXPENSE");
+                String promptText = "ru".equals(lang) ? "✍️ Введи сумму расхода цифрой:" : "✍️ Sisesta kulu summa numbuna:";
+
+                EditMessageText newText = new EditMessageText();
+                newText.setChatId(String.valueOf(chatId));
+                newText.setMessageId(messageId);
+                newText.setText(promptText);
+                try {
+                    execute(newText);
+                } catch (TelegramApiException e) {
+                    e.printStackTrace();
+                }
+            } else if (callData.equals("add_income")) {
+                userStates.put(chatId, "WAITING_FOR_INCOME");
+                String promptText = "ru".equals(lang) ? "✍️ Введи сумму пополнения цифрой:" : "✍️ Sisesta sissetuleku summa numbuna:";
+
+                EditMessageText newText = new EditMessageText();
+                newText.setChatId(String.valueOf(chatId));
+                newText.setMessageId(messageId);
+                newText.setText(promptText);
+                try {
+                    execute(newText);
+                } catch (TelegramApiException e) {
+                    e.printStackTrace();
+                }
             } else if (callData.equals("check_balance")) {
                 double currentBalance = userBalances.getOrDefault(chatId, 0.0);
-                answerText = "ru".equals(lang) ? "💰 Твой текущий баланс: " + currentBalance + " €" : "💰 Sinu praegune saldo: " + currentBalance + " €";
-            }
+                String balanceText = "ru".equals(lang) ? "💰 Твой текущий баланс: " + currentBalance + " €" : "💰 Sinu praegune saldo: " + currentBalance + " €";
 
-            EditMessageText newText = new EditMessageText();
-            newText.setChatId(String.valueOf(chatId));
-            newText.setMessageId(messageId);
-            newText.setText(answerText);
+                EditMessageText newText = new EditMessageText();
+                newText.setChatId(String.valueOf(chatId));
+                newText.setMessageId(messageId);
+                newText.setText(balanceText);
+                try {
+                    execute(newText);
+                } catch (TelegramApiException e) {
+                    e.printStackTrace();
+                }
 
-            try {
-                execute(newText);
-            } catch (TelegramApiException e) {
-                e.printStackTrace();
+                sendMenu(chatId);
+            } else if (callData.equals("show_history")) {
+                List<String> history = userHistory.get(chatId);
+                String historyText;
+
+                if (history == null || history.isEmpty()) {
+                    historyText = "ru".equals(lang) ? "📜 История операций пуста." : "📜 Ajalugu on tühi.";
+                } else {
+                    StringBuilder sb = new StringBuilder("ru".equals(lang) ? "📜 История последних операций:\n\n" : "📜 Viimased tehingud:\n\n");
+                    int start = Math.max(0, history.size() - 10); // показываем последние 10 операций
+                    for (int i = start; i < history.size(); i++) {
+                        sb.append(history.get(i)).append("\n");
+                    }
+                    historyText = sb.toString();
+                }
+
+                EditMessageText newText = new EditMessageText();
+                newText.setChatId(String.valueOf(chatId));
+                newText.setMessageId(messageId);
+                newText.setText(historyText);
+                try {
+                    execute(newText);
+                } catch (TelegramApiException e) {
+                    e.printStackTrace();
+                }
+
+                sendMenu(chatId);
             }
         }
     }
 
-    // Меню выбора языка
     private void sendLanguageSelector(long chatId) {
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
@@ -155,37 +221,48 @@ public class MoneyTracker extends TelegramLongPollingBot {
         }
     }
 
-    // Главное меню с учетом выбранного языка
     private void sendMenu(long chatId) {
         String lang = userLanguages.getOrDefault(chatId, "et");
         SendMessage message = new SendMessage();
         message.setChatId(String.valueOf(chatId));
 
         if ("ru".equals(lang)) {
-            message.setText("Привет! Я работаю! Выбери действие:");
+            message.setText("Выбери действие:");
         } else {
-            message.setText("Tere! Ma töötan! Vali tegevus:");
+            message.setText("Vali tegevus:");
         }
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
-        List<InlineKeyboardButton> row = new ArrayList<>();
 
-        InlineKeyboardButton btn1 = new InlineKeyboardButton("ru".equals(lang) ? "➕ Добавить расход" : "➕ Lisa kulud");
-        btn1.setCallbackData("add_expense");
-        row.add(btn1);
+        // Первая строка: Расход и Доход
+        List<InlineKeyboardButton> row1 = new ArrayList<>();
+        InlineKeyboardButton btnExpense = new InlineKeyboardButton("ru".equals(lang) ? "➖ Расход" : "➖ Kulu");
+        btnExpense.setCallbackData("add_expense");
+        row1.add(btnExpense);
 
-        InlineKeyboardButton btn2 = new InlineKeyboardButton("ru".equals(lang) ? "💰 Баланс" : "💰 Raha jääk");
-        btn2.setCallbackData("check_balance");
-        row.add(btn2);
+        InlineKeyboardButton btnIncome = new InlineKeyboardButton("ru".equals(lang) ? "➕ Доход" : "➕ Raha");
+        btnIncome.setCallbackData("add_income");
+        row1.add(btnIncome);
 
-        // Кнопка смены языка в меню
+        // Вторая строка: Баланс и История
+        List<InlineKeyboardButton> row2 = new ArrayList<>();
+        InlineKeyboardButton btnBalance = new InlineKeyboardButton("ru".equals(lang) ? "💰 Баланс" : "💰 Saldo");
+        btnBalance.setCallbackData("check_balance");
+        row2.add(btnBalance);
+
+        InlineKeyboardButton btnHistory = new InlineKeyboardButton("ru".equals(lang) ? "📜 История" : "📜 Ajalugu");
+        btnHistory.setCallbackData("show_history");
+        row2.add(btnHistory);
+
+        // Третья строка: Смена языка
         List<InlineKeyboardButton> rowLang = new ArrayList<>();
         InlineKeyboardButton btnLang = new InlineKeyboardButton("ru".equals(lang) ? "🌐 Сменить язык" : "🌐 Muuda keelt");
-        btnLang.setCallbackData("lang_et".equals(userLanguages.get(chatId)) ? "lang_ru" : "lang_et"); // переключатель
+        btnLang.setCallbackData("lang_et".equals(userLanguages.get(chatId)) ? "lang_ru" : "lang_et");
         rowLang.add(btnLang);
 
-        rows.add(row);
+        rows.add(row1);
+        rows.add(row2);
         rows.add(rowLang);
         markup.setKeyboard(rows);
         message.setReplyMarkup(markup);
@@ -197,26 +274,41 @@ public class MoneyTracker extends TelegramLongPollingBot {
         }
     }
 
-    // Обновление сообщения при смене языка через кнопку
-    private void updateMenuInMessage(long chatId, int messageId, String text, String lang) {
+    private void updateMenuInMessage(long chatId, int messageId, String lang) {
         EditMessageText message = new EditMessageText();
         message.setChatId(String.valueOf(chatId));
         message.setMessageId(messageId);
-        message.setText(text.contains("Keel") ? "Keel on muudetud eesti keeleks. Vali tegevus:" : "Язык изменен на русский. Выбери действие:");
+        message.setText("ru".equals(lang) ? "Язык изменен на русский. Выбери действие:" : "Keel on muudetud eesti keeleks. Vali tegevus:");
 
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
-        List<InlineKeyboardButton> row = new ArrayList<>();
 
-        InlineKeyboardButton btn1 = new InlineKeyboardButton("ru".equals(lang) ? "➕ Добавить расход" : "➕ Lisa kulud");
-        btn1.setCallbackData("add_expense");
-        row.add(btn1);
+        List<InlineKeyboardButton> row1 = new ArrayList<>();
+        InlineKeyboardButton btnExpense = new InlineKeyboardButton("ru".equals(lang) ? "➖ Расход" : "➖ Kulu");
+        btnExpense.setCallbackData("add_expense");
+        row1.add(btnExpense);
 
-        InlineKeyboardButton btn2 = new InlineKeyboardButton("ru".equals(lang) ? "💰 Баланс" : "💰 Raha jääk");
-        btn2.setCallbackData("check_balance");
-        row.add(btn2);
+        InlineKeyboardButton btnIncome = new InlineKeyboardButton("ru".equals(lang) ? "➕ Доход" : "➕ Raha");
+        btnIncome.setCallbackData("add_income");
+        row1.add(btnIncome);
 
-        rows.add(row);
+        List<InlineKeyboardButton> row2 = new ArrayList<>();
+        InlineKeyboardButton btnBalance = new InlineKeyboardButton("ru".equals(lang) ? "💰 Баланс" : "💰 Saldo");
+        btnBalance.setCallbackData("check_balance");
+        row2.add(btnBalance);
+
+        InlineKeyboardButton btnHistory = new InlineKeyboardButton("ru".equals(lang) ? "📜 История" : "📜 Ajalugu");
+        btnHistory.setCallbackData("show_history");
+        row2.add(btnHistory);
+
+        List<InlineKeyboardButton> rowLang = new ArrayList<>();
+        InlineKeyboardButton btnLang = new InlineKeyboardButton("ru".equals(lang) ? "🌐 Сменить язык" : "🌐 Muuda keelt");
+        btnLang.setCallbackData("lang_et".equals(userLanguages.get(chatId)) ? "lang_ru" : "lang_et");
+        rowLang.add(btnLang);
+
+        rows.add(row1);
+        rows.add(row2);
+        rows.add(rowLang);
         markup.setKeyboard(rows);
         message.setReplyMarkup(markup);
 
