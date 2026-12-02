@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -58,6 +59,29 @@ public class MoneyTracker extends TelegramLongPollingBot {
 
             try {
                 execute(message);
+            } catch (TelegramApiException e) {
+                e.printStackTrace();
+            }
+        } else if (update.hasCallbackQuery()) {
+            String callData = update.getCallbackQuery().getData();
+            long chatId = update.getCallbackQuery().getMessage().getChatId();
+            int messageId = update.getCallbackQuery().getMessage().getMessageId();
+
+            String answerText = "";
+
+            if (callData.equals("add_expense")) {
+                answerText = "Klõpsasite nupul: Lisa kulu ➕. (Lisamisloogika kuvatakse siin.)";
+            } else if (callData.equals("check_balance")) {
+                answerText = "Teie praegune saldo: 0 USD 💰";
+            }
+
+            EditMessageText newText = new EditMessageText();
+            newText.setChatId(String.valueOf(chatId));
+            newText.setMessageId(messageId);
+            newText.setText(answerText);
+
+            try {
+                execute(newText);
             } catch (TelegramApiException e) {
                 e.printStackTrace();
             }
