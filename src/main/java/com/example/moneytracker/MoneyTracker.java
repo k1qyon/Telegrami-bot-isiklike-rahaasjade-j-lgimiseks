@@ -235,7 +235,6 @@ public class MoneyTracker extends TelegramLongPollingBot {
         InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
         List<List<InlineKeyboardButton>> rows = new ArrayList<>();
 
-        // Первая строка: Расход и Доход
         List<InlineKeyboardButton> row1 = new ArrayList<>();
         InlineKeyboardButton btnExpense = new InlineKeyboardButton("ru".equals(lang) ? "➖ Расход" : "➖ Kulu");
         btnExpense.setCallbackData("add_expense");
@@ -245,7 +244,6 @@ public class MoneyTracker extends TelegramLongPollingBot {
         btnIncome.setCallbackData("add_income");
         row1.add(btnIncome);
 
-        // Вторая строка: Баланс и История
         List<InlineKeyboardButton> row2 = new ArrayList<>();
         InlineKeyboardButton btnBalance = new InlineKeyboardButton("ru".equals(lang) ? "💰 Баланс" : "💰 Saldo");
         btnBalance.setCallbackData("check_balance");
@@ -255,7 +253,6 @@ public class MoneyTracker extends TelegramLongPollingBot {
         btnHistory.setCallbackData("show_history");
         row2.add(btnHistory);
 
-        // Третья строка: Смена языка
         List<InlineKeyboardButton> rowLang = new ArrayList<>();
         InlineKeyboardButton btnLang = new InlineKeyboardButton("ru".equals(lang) ? "🌐 Сменить язык" : "🌐 Muuda keelt");
         btnLang.setCallbackData("lang_et".equals(userLanguages.get(chatId)) ? "lang_ru" : "lang_et");
