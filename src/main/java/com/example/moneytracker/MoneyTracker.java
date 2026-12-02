@@ -32,7 +32,23 @@ public class MoneyTracker extends TelegramLongPollingBot {
 
             SendMessage message = new SendMessage();
             message.setChatId(chatId);
-            message.setText("Tere! Ma töötanт");
+            message.setText("Tere! Ma töötan! Vali tegevus:");
+            
+            InlineKeyboardMarkup markup = new InlineKeyboardMarkup();
+            List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+            List<InlineKeyboardButton> row = new ArrayList<>();
+
+            InlineKeyboardButton btn1 = new InlineKeyboardButton("➕ Lisa kulud");
+            btn1.setCallbackData("add_expense");
+            row.add(btn1);
+
+            InlineKeyboardButton btn2 = new InlineKeyboardButton("💰 Raha jääk");
+            btn2.setCallbackData("check_balance");
+            row.add(btn2);
+
+            rows.add(row);
+            markup.setKeyboard(rows);
+            message.setReplyMarkup(markup);
 
             try {
                 execute(message);
